@@ -132,19 +132,32 @@ Troubleshooting:
 - `fast_lio` runs but the map does not move: confirm `ros2 topic info /livox/lidar` reports `livox_ros_driver2/msg/CustomMsg`.
 - `fast_lio` fails to build with `livox_ros_driver2` not found: source `~/ws_livox/install/setup.bash` first.
 
-## 6. Save the map
+## 6. Save the map and record data
 
-Stop mapping with Ctrl+C. The map is written to `~/lidar_ws/src/Lipix_SLAM/PCD/scans.pcd`.
-**The next run overwrites this file.** Move it first:
+The map is saved automatically while mapping. Each run gets its own folder:
+
+```
+~/LIDAR_STORAGE/PCD_FILE/P<HHMM_DDMMYY>/scan_1.pcd, scan_2.pcd, ...   (every 200 frames)
+                                        scan_last.pcd                  (at Ctrl+C)
+```
+
+Stop mapping with Ctrl+C so `scan_last.pcd` is written. Runs do not overwrite each other.
+Record the sensor data as well, so the map can be rebuilt later:
 
 ```bash
-mv ~/lidar_ws/src/Lipix_SLAM/PCD/scans.pcd ~/LIDAR_STORAGE/PCD_FILE/scan_$(date +%Y%m%d_%H%M%S).pcd
+ros2 bag record -o ~/LIDAR_STORAGE/BAG_FILE/lipix_$(date +%Y%m%d_%H%M) /livox/lidar /livox/imu
 ```
+
+Settings, bag replay and details: [MAP_SAVING.md](MAP_SAVING.md).
 
 ## 7. Calibration
 
 The MID-360S IMU is built in, so start with the factory values already in `config/mid360s.yaml`.
 The old ROS 1 calibration procedure is not used. Confirm `extrinsic_T` against the Livox manual.
+
+`common.time_offset_lidar_to_imu` stays `0.0` until the sensor is calibrated with LI-Init
+(Lipix_Calibration, `documents/USING_CALIBRATION_RESULTS.md`): 3–5 runs, averaged with
+`calib_results_to_slam.py`. Background: [FINDINGS.md](FINDINGS.md), section 6.
 
 ## 8. Field unit settings
 

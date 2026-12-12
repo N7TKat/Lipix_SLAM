@@ -1,4 +1,4 @@
-> **Lipix fork:** for the MID-360S on Ubuntu 24.04 and ROS 2 Jazzy, start with [doc/INSTALL.md](doc/INSTALL.md).
+> **Lipix fork:** for the MID-360S on Ubuntu 24.04 and ROS 2 Jazzy, start with [doc/INSTALL.md](doc/INSTALL.md). Map saving: [doc/MAP_SAVING.md](doc/MAP_SAVING.md). Changes: [doc/CHANGELOG.md](doc/CHANGELOG.md).
 
 > ROS2 Fork repo maintainer: [Ericsiii](https://github.com/Ericsii)
 

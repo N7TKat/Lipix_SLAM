@@ -62,6 +62,10 @@
 #include <livox_ros_driver2/msg/custom_msg.hpp>
 #include "preprocess.h"
 #include <ikd-Tree/ikd_Tree.h>
+#include <filesystem>
+#include <ctime>
+#include <cstdlib>
+namespace fs = std::filesystem;
 
 #define INIT_TIME           (0.1)
 #define LASER_POINT_COV     (0.001)
@@ -86,6 +90,8 @@ condition_variable sig_buffer;
 
 string root_dir = ROOT_DIR;
 string map_file_path, lid_topic, imu_topic;
+string pcd_save_dir;      // base folder; each run gets its own P<HHMM_DDMMYY> subfolder
+string pcd_run_folder;    // set by ensure_pcd_run_folder()
 
 double res_mean_last = 0.05, total_residual = 0.0;
 double last_timestamp_lidar = 0, last_timestamp_imu = -1.0;
@@ -149,6 +155,38 @@ void SigHandle(int sig)
     std::cout << "catch sig %d" << sig << std::endl;
     sig_buffer.notify_all();
     rclcpp::shutdown();
+}
+
+std::string getCurrentTime()
+{
+    std::time_t currentTime = std::time(nullptr);
+    std::tm* timeInfo = std::localtime(&currentTime);
+    char buffer[80];
+    std::strftime(buffer, sizeof(buffer), "%H%M_%d%m%y", timeInfo);
+    return std::string(buffer);
+}
+
+// Creates <pcd_save_dir>/P<HHMM_DDMMYY> once per run and returns it.
+// Called before every PCD write, so the shutdown save also works when the
+// run ended before the first interval file was written.
+std::string ensure_pcd_run_folder()
+{
+    if (pcd_run_folder.empty())
+    {
+        std::string base = pcd_save_dir;
+        if (!base.empty() && base[0] == '~')
+        {
+            const char* home = std::getenv("HOME");
+            base = std::string(home ? home : "") + base.substr(1);
+        }
+        if (base.empty()) base = string(ROOT_DIR) + "PCD";
+        pcd_run_folder = base + "/P" + getCurrentTime();
+        std::error_code ec;
+        fs::create_directories(pcd_run_folder, ec);
+        if (ec)
+            std::cerr << "Cannot create PCD folder " << pcd_run_folder << ": " << ec.message() << std::endl;
+    }
+    return pcd_run_folder;
 }
 
 inline void dump_lio_state_to_log(FILE *fp)  
@@ -513,7 +551,6 @@ void publish_frame_world(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::Share
     /**************** save map ****************/
     /* 1. make sure you have enough memories
     /* 2. noted that pcd save will influence the real-time performences **/
-    /*
     if (pcd_save_en)
     {
         int size = feats_undistort->points.size();
@@ -532,15 +569,14 @@ void publish_frame_world(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::Share
         if (pcl_wait_save->size() > 0 && pcd_save_interval > 0  && scan_wait_num >= pcd_save_interval)
         {
             pcd_index ++;
-            string all_points_dir(string(string(ROOT_DIR) + "PCD/scans_") + to_string(pcd_index) + string(".pcd"));
+            string all_points_dir = ensure_pcd_run_folder() + "/scan_" + to_string(pcd_index) + ".pcd";
             pcl::PCDWriter pcd_writer;
-            cout << "current scan saved to /PCD/" << all_points_dir << endl;
+            cout << "current scan saved to " << all_points_dir << endl;
             pcd_writer.writeBinary(all_points_dir, *pcl_wait_save);
             pcl_wait_save->clear();
             scan_wait_num = 0;
         }
     }
-    */
 }
 
 void publish_frame_body(rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudFull_body)
@@ -831,6 +867,7 @@ public:
         this->declare_parameter<bool>("mapping.extrinsic_est_en", true);
         this->declare_parameter<bool>("pcd_save.pcd_save_en", false);
         this->declare_parameter<int>("pcd_save.interval", -1);
+        this->declare_parameter<string>("pcd_save.save_dir", "~/LIDAR_STORAGE/PCD_FILE");
         this->declare_parameter<vector<double>>("mapping.extrinsic_T", vector<double>());
         this->declare_parameter<vector<double>>("mapping.extrinsic_R", vector<double>());
 
@@ -867,6 +904,7 @@ public:
         this->get_parameter_or<bool>("mapping.extrinsic_est_en", extrinsic_est_en, true);
         this->get_parameter_or<bool>("pcd_save.pcd_save_en", pcd_save_en, false);
         this->get_parameter_or<int>("pcd_save.interval", pcd_save_interval, -1);
+        this->get_parameter_or<string>("pcd_save.save_dir", pcd_save_dir, "~/LIDAR_STORAGE/PCD_FILE");
         this->get_parameter_or<vector<double>>("mapping.extrinsic_T", extrinT, vector<double>());
         this->get_parameter_or<vector<double>>("mapping.extrinsic_R", extrinR, vector<double>());
 
@@ -1169,10 +1207,9 @@ int main(int argc, char** argv)
     /* 2. pcd save will largely influence the real-time performences **/
     if (pcl_wait_save->size() > 0 && pcd_save_en)
     {
-        string file_name = string("scans.pcd");
-        string all_points_dir(string(string(ROOT_DIR) + "PCD/") + file_name);
+        string all_points_dir = ensure_pcd_run_folder() + "/scan_last.pcd";
         pcl::PCDWriter pcd_writer;
-        cout << "current scan saved to /PCD/" << file_name<<endl;
+        cout << "current scan saved to " << all_points_dir << endl;
         pcd_writer.writeBinary(all_points_dir, *pcl_wait_save);
     }
 

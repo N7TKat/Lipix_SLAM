@@ -4,6 +4,7 @@
 #   mapping.extrinsic_est_en: false  keeps the factory extrinsics fixed
 #   filter_size_map below 0.5        finer map (check volume results against a known object)
 #   pcd_save.interval                -1 keeps the whole run in memory until saving
+#   pcd_save.save_dir                each run is saved to <save_dir>/P<HHMM_DDMMYY>/scan_N.pcd + scan_last.pcd
 /**:
     ros__parameters:
         feature_extract_enable: false
@@ -52,5 +53,6 @@
 
         pcd_save:
             pcd_save_en: true
-            interval: -1                 # how many LiDAR frames saved in each pcd file; 
+            save_dir: "~/LIDAR_STORAGE/PCD_FILE"
+            interval: 200                # how many LiDAR frames saved in each pcd file; 
                                         # -1 : all frames will be saved in ONE pcd file, may lead to memory crash when having too much frames.
