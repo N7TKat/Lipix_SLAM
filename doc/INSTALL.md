@@ -1,0 +1,132 @@
+# Lipix installation guide
+
+Target: Livox MID-360S, Ubuntu 24.04, ROS 2 Jazzy.
+
+Status: the component versions match the Lipix test PC. The sequence below still needs one full run on a clean machine.
+
+This repository is public. Do not commit passwords, access tokens, server names or customer scan data.
+
+## 0. Before you start
+
+- Install Ubuntu 24.04.
+- Install [ROS 2 Jazzy](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html).
+- The computer username and passwords are set per deploy target. Commands below use `$HOME`.
+
+```bash
+sudo apt install -y git cmake build-essential python3-colcon-common-extensions python3-rosdep
+mkdir -p ~/LIDAR_STORAGE/PCD_FILE ~/LIDAR_STORAGE/BAG_FILE
+```
+
+## 1. Livox-SDK2 v1.3.1
+
+This version needs `<cstdint>` included earlier to build on Ubuntu 24.04.
+
+```bash
+cd ~
+git clone -b v1.3.1 https://github.com/Livox-SDK/Livox-SDK2.git
+sed -i '0,/#include/s//#include <cstdint>\n#include/' \
+  Livox-SDK2/sdk_core/comm/define.h \
+  Livox-SDK2/sdk_core/logger_handler/file_manager.h
+cmake -S Livox-SDK2 -B Livox-SDK2/build
+make -C Livox-SDK2/build -j4
+sudo make -C Livox-SDK2/build install
+```
+
+## 2. Network
+
+Give the computer's LiDAR port the static address `192.168.1.50`, netmask `255.255.255.0`.
+Replace `eth0` with the port name shown by `ip link`.
+
+```bash
+sudo nmcli con add type ethernet ifname eth0 con-name lipix-lidar \
+  ipv4.method manual ipv4.addresses 192.168.1.50/24 ipv6.method disabled
+sudo nmcli con up lipix-lidar
+```
+
+## 3. livox_ros_driver2 1.2.6
+
+```bash
+git clone -b 1.2.6 https://github.com/Livox-SDK/livox_ros_driver2.git ~/ws_livox/src/livox_ros_driver2
+cd ~/ws_livox/src/livox_ros_driver2
+
+LIDAR_IP=192.168.1.XXX   # set to this unit's LiDAR address
+sed -i -E 's/("host_ip"[[:space:]]*:[[:space:]]*)"[^"]*"/\1"192.168.1.50"/' config/MID360s_config.json
+sed -i -E "s/(\"ip\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\1\"$LIDAR_IP\"/" config/MID360s_config.json
+
+source /opt/ros/jazzy/setup.bash
+./build.sh jazzy
+```
+
+Build again after any later change to the JSON file.
+
+Check the sensor, then close it before mapping:
+
+```bash
+source ~/ws_livox/install/setup.bash
+ros2 launch livox_ros_driver2 rviz_MID360s_launch.py
+```
+
+## 4. Lipix SLAM
+
+```bash
+git clone --recursive https://github.com/N7TKat/Lipix_SLAM.git ~/lidar_ws/src/Lipix_SLAM
+cd ~/lidar_ws
+source /opt/ros/jazzy/setup.bash
+source ~/ws_livox/install/setup.bash
+sudo rosdep init      # first time only
+rosdep update
+rosdep install --from-paths src --ignore-src -r -y
+colcon build --symlink-install
+```
+
+The ROS package name is `fast_lio`. Keep only one `fast_lio` package in `~/lidar_ws/src`.
+
+## 5. Run
+
+Terminal 1, LiDAR driver:
+
+```bash
+source ~/ws_livox/install/setup.bash
+ros2 launch livox_ros_driver2 msg_MID360s_launch.py
+```
+
+Terminal 2, mapping (uses `config/mid360s.yaml`):
+
+```bash
+source ~/ws_livox/install/setup.bash
+source ~/lidar_ws/install/setup.bash
+ros2 launch fast_lio mapping.launch.py
+```
+
+Checks: `ros2 topic hz /livox/lidar` should be near 10 Hz, and `/livox/imu` should be publishing.
+
+## 6. Save the map
+
+Stop mapping with Ctrl+C. The map is written to `~/lidar_ws/src/Lipix_SLAM/PCD/scans.pcd`.
+**The next run overwrites this file.** Move it first:
+
+```bash
+mv ~/lidar_ws/src/Lipix_SLAM/PCD/scans.pcd ~/LIDAR_STORAGE/PCD_FILE/scan_$(date +%Y%m%d_%H%M%S).pcd
+```
+
+## 7. Calibration
+
+The MID-360S IMU is built in, so start with the factory values already in `config/mid360s.yaml`.
+The old ROS 1 calibration procedure is not used. Confirm `extrinsic_T` against the Livox manual.
+
+## 8. Field unit settings
+
+- **UI auto start:** copy the `deploy` folder from your release location into `$HOME`, then add
+  `$HOME/deploy/lidar_ui.sh` in Startup Applications, written as the full path.
+  The UI is not part of this repository and has not been checked on 24.04.
+- **Boot:** set `GRUB_TIMEOUT` in `/etc/default/grub`, then run `sudo update-grub`.
+- **Display:** 1280x720, auto-hide dock, and screen blank and power settings as required.
+- **Trash:** enable automatic emptying only if no scan data depends on recovery from Trash.
+
+## 9. Remote access and file sharing (optional)
+
+Leave these off units used at sensitive sites.
+
+- Prefer SSH over a VPN.
+- If AnyDesk is required, use version 8.0.3 or later. Set the password on each unit and do not write it down here.
+- For Samba, require a login (`guest ok = no`), set it with `sudo smbpasswd -a "$USER"`, and share read-only where possible.
