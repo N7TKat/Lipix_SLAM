@@ -19,7 +19,9 @@ mkdir -p ~/LIDAR_STORAGE/PCD_FILE ~/LIDAR_STORAGE/BAG_FILE
 
 ## 1. Livox-SDK2 v1.3.1
 
-This version needs `<cstdint>` included earlier to build on Ubuntu 24.04.
+This version needs `<cstdint>` included earlier to build on Ubuntu 24.04 (newer GCC no longer includes it
+implicitly). The `sed` below adds `#include <cstdint>` to the two affected headers,
+`sdk_core/comm/define.h` and `sdk_core/logger_handler/file_manager.h`.
 
 ```bash
 cd ~
@@ -31,6 +33,12 @@ cmake -S Livox-SDK2 -B Livox-SDK2/build
 make -C Livox-SDK2/build -j4
 sudo make -C Livox-SDK2/build install
 ```
+
+The library and headers install to `/usr/local/lib` (`liblivox_lidar_sdk_*`) and `/usr/local/include` (`livox_lidar_*.h`).
+To remove them: `sudo rm -rf /usr/local/lib/liblivox_lidar_sdk_* /usr/local/include/livox_lidar_*`.
+
+The SDK's own samples (`samples/*/mid360s_config.json`) have a separate config with host IP `192.168.1.5`.
+`livox_ros_driver2` does not read it, so you only need to edit it if you run those samples.
 
 ## 2. Network
 
@@ -59,6 +67,16 @@ source /opt/ros/jazzy/setup.bash
 
 Build again after any later change to the JSON file.
 
+Notes on this config:
+
+- Only `host_ip` and the lidar `ip` are edited. Upstream defaults are `192.168.1.5` and `192.168.1.12`.
+  This guide uses host `192.168.1.50`. Set the lidar `ip` to this unit's own address and confirm
+  it with `ping $LIDAR_IP` before launching. A wrong address gives no data and no error.
+- The lidar ports (56100 to 56500) and host ports (56101 to 56501) stay at their defaults.
+- `launch_ROS2/msg_MID360s_launch.py` reads `config/MID360s_config.json`. The `MID360_config.json`
+  next to it is for the non-S Mid-360 and is not used here.
+- The launch file sets `xfer_format = 1` (Livox CustomMsg). Do not change it. Section 4 depends on it.
+
 Check the sensor, then close it before mapping:
 
 ```bash
@@ -81,6 +99,13 @@ colcon build --symlink-install
 
 The ROS package name is `fast_lio`. Keep only one `fast_lio` package in `~/lidar_ws/src`.
 
+How the pieces connect: the driver publishes `/livox/lidar` as a Livox `CustomMsg` and `/livox/imu`.
+`fast_lio` depends on `livox_ros_driver2` at build time, so source `~/ws_livox/install/setup.bash`
+before `colcon build`, or CMake fails with `livox_ros_driver2` not found. In `config/mid360s.yaml`,
+`lidar_type: 1` makes `fast_lio` subscribe to the `CustomMsg`. This requires the driver's
+`xfer_format = 1`. If you switch the driver to PointCloud2 (`xfer_format = 0`), `lidar_type` must also change,
+or no scan is received.
+
 ## 5. Run
 
 Terminal 1, LiDAR driver:
@@ -99,6 +124,13 @@ ros2 launch fast_lio mapping.launch.py
 ```
 
 Checks: `ros2 topic hz /livox/lidar` should be near 10 Hz, and `/livox/imu` should be publishing.
+Mapping publishes `/Odometry`, `/path`, `/cloud_registered` and `/Laser_map`.
+
+Troubleshooting:
+
+- No `/livox/lidar`: check `ping $LIDAR_IP`, that the computer is `192.168.1.50`, and the `ip` and `host_ip` in `MID360s_config.json` (then rebuild).
+- `fast_lio` runs but the map does not move: confirm `ros2 topic info /livox/lidar` reports `livox_ros_driver2/msg/CustomMsg`.
+- `fast_lio` fails to build with `livox_ros_driver2` not found: source `~/ws_livox/install/setup.bash` first.
 
 ## 6. Save the map
 
